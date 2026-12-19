@@ -11,8 +11,9 @@ Built for the new Desktop plugin API (`plugin.toml` + CommonJS `init.js`, contra
 - **Composer pill**: a ✦ **Optimize prompt** pill above the session composer. One click rewrites the current draft using the selected composer model and replaces the text in the composer.
 - **Commands**: palette entry **Optimize prompt**, slash command `/optimize` (uses the composer text) or `/optimize <text>`, and **Optimize prompt: Undo last optimization**.
 - **Undo / Copy**: the success toast offers **Undo** (restore the previous draft) and **Copy** (copy the optimized prompt).
-- **Preserves context tokens**: `@mentions` and a leading `/command` are masked while the model works and restored in the result. Code snippets, paths, and identifiers are kept as written.
-- **Uses your current model**, including its variant (e.g. reasoning level), if selected; otherwise the server's default model.
+- **Preserves context tokens**: `@mentions` and a leading `/command` are masked while the model works and restored in the result. Code snippets, paths, and identifiers are kept as written. If a custom prompt makes the model drop a masked placeholder, optimization fails without touching the draft.
+- **Configurable model**: by default uses your current composer model, including its variant (e.g. reasoning level); otherwise the server's default model. You can pick a fixed optimization model in settings (its default variant is used).
+- **Configurable prompt**: one **Optimization prompt** template is used to rewrite drafts. It uses `{{draft}}` exactly once. Edit, save, or reset it to the built-in default in settings.
 - **Safe to interrupt**: if the draft changed while optimizing or you switched to another session, the composer is left alone and the result is copied to the clipboard instead.
 
 ## Install
@@ -48,11 +49,20 @@ POST /api/experimental/generate/text
 
 The model is instructed to return only the rewritten prompt in the draft's language, with concise sections as needed (goal, context, requirements, constraints, acceptance criteria), without inventing facts or answering the request. The plugin strips an outer code fence and restores masked mentions/commands before putting the text back into the composer.
 
+## Settings
+
+Open **Settings › Plugins › Prompt Optimizer** (or press **Configure** in the plugin's row in Settings › Plugins).
+
+- **Optimization model**: **Follow composer model** is the default and keeps the previous behavior: the composer's selected model and variant are sent (or the server default when none is selected). Pick any model from the host catalog to use it only for prompt optimization. If the saved model disappears from the catalog, the page shows a warning and optimization fails with a clear message instead of silently using another model.
+- **Optimization prompt**: the full template sent to the model, including the `User's draft` wrapper. It must contain `{{draft}}` exactly once; the masked composer draft is inserted there. The prompt cannot be empty and is limited to 20,000 characters. **Save** stores a custom template; **Reset to default** clears it. Saving the default text stores an empty override, so future built-in template updates apply automatically.
+
+Settings are stored per app in OpenCode's plugin store (`optimizer-prompt`, `optimizer-model`, global scope). The defaults keep the original prompt and model behavior unchanged.
+
 ## Files
 
 ```text
-plugin.toml        Plugin manifest (id, contract, server-write capability)
-init.js            Window half: composer pill, commands, prompt builder, model request
+plugin.toml        Plugin manifest (id, contract, server-write capability, stores)
+init.js            Window half: composer pill, commands, prompt builder, model request, settings page
 icons/*.svg        Custom icons (sparkles, check)
 ```
 

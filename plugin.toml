@@ -1,8 +1,16 @@
 id = "prompt-optimizer"
 name = "Prompt Optimizer"
-version = "0.1.0"
+version = "0.2.0"
 contract = "1.15"
 description = "Turn a rough composer draft into a structured, model-ready prompt in one click."
 entry = "init.js"
 capabilities = ["server-write"]
 license = "MIT"
+
+[[stores]]
+name = "optimizer-prompt"
+scope = "global"
+
+[[stores]]
+name = "optimizer-model"
+scope = "global"
