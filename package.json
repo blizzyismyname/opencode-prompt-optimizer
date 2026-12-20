@@ -1,6 +1,6 @@
 {
   "name": "opencode-prompt-optimizer",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Turn a rough composer draft into a structured, model-ready prompt in one click.",
   "license": "MIT",
   "exports": {

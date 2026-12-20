@@ -5,13 +5,17 @@ const PROMPT_STORE = "optimizer-prompt"
 const MODEL_STORE = "optimizer-model"
 const SETTINGS_PAGE_ID = "settings"
 const DRAFT_PLACEHOLDER = "{{draft}}"
+const CONTEXT_PLACEHOLDER = "{{context}}"
 const MAX_PROMPT_LENGTH = 20000
+const MAX_CONTEXT_TURNS = 2
+const MAX_CONTEXT_TURN_CHARS = 700
 
 const DEFAULT_INSTRUCTION = [
   "You are a prompt optimizer. Rewrite the user's rough request into a clear, structured, directly executable prompt for an AI coding agent.",
   "",
   "Rules:",
   "- Do not answer or perform the request. Only rewrite the prompt.",
+  "- Use the previous conversation only to understand what the draft refers to; never rewrite, answer, or include that conversation in the output.",
   "- Reply in the same language as the user's draft.",
   "- Return ONLY the rewritten prompt. No preamble, no extra text, no outer code fence.",
   "- Be faithful: do not invent facts, technologies, file names, or requirements that the draft does not imply.",
@@ -23,6 +27,14 @@ const DEFAULT_INSTRUCTION = [
 ].join("\n")
 
 const DEFAULT_PROMPT_TEMPLATE =
+  DEFAULT_INSTRUCTION +
+  "\n\nPrevious conversation (context only, do not rewrite):\n<<<\n" +
+  CONTEXT_PLACEHOLDER +
+  "\n>>>\n\nUser's draft:\n<<<\n" +
+  DRAFT_PLACEHOLDER +
+  "\n>>>"
+
+const DEFAULT_PROMPT_TEMPLATE_NO_CONTEXT =
   DEFAULT_INSTRUCTION + "\n\nUser's draft:\n<<<\n" + DRAFT_PLACEHOLDER + "\n>>>"
 
 function validatePromptTemplate(text) {
@@ -42,6 +54,9 @@ function validatePromptTemplate(text) {
   const parts = trimmed.split(DRAFT_PLACEHOLDER)
   if (parts.length !== 2) {
     return { ok: false, error: `Prompt must contain ${DRAFT_PLACEHOLDER} exactly once.` }
+  }
+  if (trimmed.split(CONTEXT_PLACEHOLDER).length > 2) {
+    return { ok: false, error: `Prompt may contain ${CONTEXT_PLACEHOLDER} at most once.` }
   }
   const isDefault = trimmed === DEFAULT_PROMPT_TEMPLATE.trim()
   return {
@@ -105,12 +120,52 @@ function sameModel(a, b) {
   return a.providerId === b.providerId && a.modelId === b.modelId
 }
 
-function buildPrompt(masked, template) {
+function clipContextText(value, max) {
+  const text = String(value == null ? "" : value)
+    .replace(/\r\n/g, "\n")
+    .trim()
+  if (text.length <= max) return text
+  return text.slice(0, max).trimEnd() + "…"
+}
+
+function formatPreviousContext(turns) {
+  if (!Array.isArray(turns)) return ""
+  const items = []
+  for (const turn of turns) {
+    if (!turn || typeof turn !== "object") continue
+    const role = turn.role === "user" ? "User" : turn.role === "assistant" ? "Assistant" : ""
+    const text = clipContextText(turn.text, MAX_CONTEXT_TURN_CHARS)
+    if (!role || !text) continue
+    items.push({ role, text })
+  }
+  return items
+    .slice(-MAX_CONTEXT_TURNS)
+    .map((item) => `${item.role}: ${item.text}`)
+    .join("\n")
+}
+
+function buildPrompt(masked, template, context) {
   const source =
     typeof template === "string" && template.indexOf(DRAFT_PLACEHOLDER) !== -1
       ? template
       : DEFAULT_PROMPT_TEMPLATE
-  return source.replace(DRAFT_PLACEHOLDER, () => masked)
+  const contextText = typeof context === "string" ? context : ""
+  if (source === DEFAULT_PROMPT_TEMPLATE && !contextText) {
+    return DEFAULT_PROMPT_TEMPLATE_NO_CONTEXT.replace(DRAFT_PLACEHOLDER, () => masked)
+  }
+  if (source.indexOf(CONTEXT_PLACEHOLDER) !== -1) {
+    return source.replace(/\{\{(?:draft|context)\}\}/g, (token) =>
+      token === DRAFT_PLACEHOLDER ? masked : contextText
+    )
+  }
+  const prompt = source.replace(DRAFT_PLACEHOLDER, () => masked)
+  if (!contextText) return prompt
+  return (
+    prompt +
+    "\n\nPrevious conversation (context only, do not rewrite):\n<<<\n" +
+    contextText +
+    "\n>>>"
+  )
 }
 
 function missingPlaceholders(text, refs, cmd) {
@@ -187,6 +242,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const Store = ctx.GetService("Store")
   const Models = ctx.GetService("Models")
   const Layout = ctx.GetService("Layout")
+  const Timeline = ctx.GetService("Timeline")
 
   const runtimeStore = Store.Memory("runtime", defaultRuntime())
   const promptStore = Store.Value(PROMPT_STORE, "")
@@ -253,6 +309,21 @@ module.exports = plugin.defineWindow((ctx) => {
     if (trimmed === "/optimize") return ""
     if (trimmed.startsWith("/optimize ")) return trimmed.slice("/optimize ".length)
     return text
+  }
+
+  function readPreviousContext(props) {
+    try {
+      if (!Timeline || typeof Timeline.Turns !== "function") return ""
+      let sessionId = props && typeof props.sessionId === "string" ? props.sessionId : ""
+      if (!sessionId) {
+        const routed = Sessions.Routed()
+        if (routed && routed.id) sessionId = routed.id
+      }
+      if (!sessionId) return ""
+      return formatPreviousContext(Timeline.Turns(sessionId))
+    } catch (e) {
+      return ""
+    }
   }
 
   function restoreLastDraft(last) {
@@ -463,7 +534,7 @@ module.exports = plugin.defineWindow((ctx) => {
       ui.col({ key: "po-prompt-head", w: "full", gap: 4 }, [
         ui.text("Optimization prompt", { key: "po-prompt-title", size: 13, weight: "semibold" }),
         ui.text(
-          "Full template sent to the model. Keep {{draft}} exactly once where the masked composer draft goes. The template owns the whole prompt, including the rules that preserve [[refN]] and [[cmd]] placeholders.",
+          "Full template sent to the model. Keep {{draft}} exactly once where the masked composer draft goes. Optional {{context}} receives minimal previous conversation context (last two turns); if omitted, that context is appended automatically. The template owns the whole prompt, including the rules that preserve [[refN]] and [[cmd]] placeholders.",
           { key: "po-prompt-help", size: 12, color: "text-weak", w: "full", wrap: true }
         ),
       ]),
@@ -555,7 +626,8 @@ module.exports = plugin.defineWindow((ctx) => {
       const modelRef = resolveOptimizerModel()
       const promptState = readPromptSetting(promptStore.Get())
       const maskedDraft = maskDraft(original)
-      const raw = await requestRewrite(buildPrompt(maskedDraft.masked, promptState.template), modelRef)
+      const context = readPreviousContext(props)
+      const raw = await requestRewrite(buildPrompt(maskedDraft.masked, promptState.template, context), modelRef)
       const cleaned = cleanResult(raw)
       const missing = missingPlaceholders(cleaned, maskedDraft.refs, maskedDraft.cmd)
       if (missing.length) {
