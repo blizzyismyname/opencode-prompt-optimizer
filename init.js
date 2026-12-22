@@ -622,12 +622,31 @@ module.exports = plugin.defineWindow((ctx) => {
     finish(key, { flash: null })
     commit({ ...runtime(), busy: { ...runtime().busy, [key]: true }, flash: without(runtime().flash, key) })
 
+    let loadingToast = null
+    function stopLoadingToast() {
+      const handle = loadingToast
+      loadingToast = null
+      if (handle) {
+        try {
+          handle.Dismiss()
+        } catch (e) {}
+      }
+    }
+
     try {
       const modelRef = resolveOptimizerModel()
+      const handle = Toast.Show({
+        title: "Optimizing prompt…",
+        description: "Rewriting your draft into a structured prompt. You can keep working while it runs.",
+        variant: "loading",
+        persistent: true,
+      })
+      if (handle && typeof handle.Dismiss === "function") loadingToast = handle
       const promptState = readPromptSetting(promptStore.Get())
       const maskedDraft = maskDraft(original)
       const context = readPreviousContext(props)
       const raw = await requestRewrite(buildPrompt(maskedDraft.masked, promptState.template, context), modelRef)
+      stopLoadingToast()
       const cleaned = cleanResult(raw)
       const missing = missingPlaceholders(cleaned, maskedDraft.refs, maskedDraft.cmd)
       if (missing.length) {
@@ -700,8 +719,11 @@ module.exports = plugin.defineWindow((ctx) => {
         )
       }
     } catch (error) {
+      stopLoadingToast()
       finish(key)
       Toast.Error("Prompt optimization failed", error && error.message ? error.message : String(error))
+    } finally {
+      stopLoadingToast()
     }
   }
 
@@ -735,7 +757,7 @@ module.exports = plugin.defineWindow((ctx) => {
       const key = sessionKeyFor(props)
       const st = runtime()
       if (st.busy[key]) {
-        return { label: "Optimizing…", icon: "sparkles", tone: "accent", title: "Optimizing prompt with the current model" }
+        return { label: "Optimizing…", icon: "optimizing", tone: "accent", title: "Optimizing prompt with the current model" }
       }
       if (st.flash[key] === "done") {
         return { label: "Optimized", icon: "check", tone: "success", title: "Prompt optimized" }

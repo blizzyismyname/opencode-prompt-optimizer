@@ -8,7 +8,7 @@ Built for the new Desktop plugin API (`plugin.toml` + CommonJS `init.js`, contra
 
 ## Features
 
-- **Composer pill**: a ✦ **Optimize prompt** pill above the session composer. One click rewrites the current draft using the selected composer model and replaces the text in the composer.
+- **Composer pill**: a ✦ **Optimize prompt** pill above the session composer. One click rewrites the current draft using the selected composer model and replaces the text in the composer. While it runs, the pill shows an animated spinner with **Optimizing…**, and a loading toast reports progress even outside the composer.
 - **Commands**: palette entry **Optimize prompt**, slash command `/optimize` (uses the composer text) or `/optimize <text>`, and **Optimize prompt: Undo last optimization**.
 - **Undo / Copy**: the success toast offers **Undo** (restore the previous draft) and **Copy** (copy the optimized prompt).
 - **Minimal previous context**: reads up to the last two turns from the active session timeline and sends them as context only, so the model understands what the draft refers to without rewriting the conversation. Turns are clipped and omitted when there is no history.
@@ -62,7 +62,7 @@ Settings are stored per app in OpenCode's plugin store (`optimizer-prompt`, `opt
 ```text
 plugin.toml        Plugin manifest (id, contract, server-write capability, stores)
 init.js            Window half: composer pill, commands, prompt builder, model request, settings page
-icons/*.svg        Custom icons (sparkles, check)
+icons/*.svg        Custom icons (sparkles, check, animated optimizing spinner)
 ```
 
 ## License

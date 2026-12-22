@@ -1,6 +1,6 @@
 id = "prompt-optimizer"
 name = "Prompt Optimizer"
-version = "0.3.0"
+version = "0.4.0"
 contract = "1.15"
 description = "Turn a rough composer draft into a structured, model-ready prompt in one click."
 entry = "init.js"
